@@ -5,6 +5,34 @@ import json
 import pytest
 
 from experiments import run_information as study
+from experiments.validate_research import validate_summary
+
+
+def test_summary_tracks_policy_and_contrast_direction_across_reordering(tmp_path):
+    rows = [dict(world=w, scenario="tiny", budget=2, proposer="left", policy=policy,
+                 **{metric: float(w + i) for metric in study.METRICS})
+            for w in range(2) for i, policy in enumerate(study.POLICIES)]
+    expected = study.summarize(rows, 123)
+    path = tmp_path / "information_summary.json"
+    path.write_text(json.dumps(expected))
+    saved = json.loads(path.read_text())
+    saved["summary"].reverse()
+    saved["paired_contrasts"].reverse()
+    validate_summary(saved, expected)
+
+    pair = saved["paired_contrasts"][0]
+    pair["candidate"], pair["reference"] = pair["reference"], pair["candidate"]
+    with pytest.raises(AssertionError, match="paired_contrasts treatment mismatch"):
+        validate_summary(saved, expected)
+
+    saved = json.loads(path.read_text())
+    first, second = saved["summary"][:2]
+    first["policy"], second["policy"] = second["policy"], first["policy"]
+    with pytest.raises(AssertionError, match="summary"):
+        validate_summary(saved, expected)
+    first["policy"] = second["policy"]
+    with pytest.raises(AssertionError, match="duplicate summary treatment"):
+        validate_summary(saved, expected)
 
 
 def test_paired_contrast_uses_world_differences_not_unpaired_intervals():
